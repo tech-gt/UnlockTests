@@ -10,7 +10,8 @@ GO_LDFLAGS ?= -s -w
 
 all: build
 
-build: build-local build-linux-amd64
+# kite 节点部署按 uname -m 从本仓库 raw 地址拉 ut_linux_amd64 / ut_linux_arm64，两份都要提交
+build: build-local build-linux-amd64 build-linux-arm64
 
 build-local:
 	$(GO) build $(GOFLAGS) -o $(BINARY) $(PKG)
