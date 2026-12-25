@@ -5,8 +5,34 @@ import (
 	"github.com/oneclickvirt/UnlockTests/utils"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 )
+
+// 不提供服务的地区会被重定向到介绍页或 notfound 页，如 /hk/about、/hk/notfound、/in/about、/about
+var tiktokBlockedPath = regexp.MustCompile(`^(?:/([a-z]{2}))?/(?:about|notfound)/?$`)
+
+// tiktokBlocked 按重定向后的最终地址判断该地区是否不可用，并返回地址里的国家码（可能为空）。
+// 不能只看页面内容：这些页面同样返回 200，且带 "region":"ALISG"（机房区域，不是用户所在地区）
+func tiktokBlocked(u *url.URL) (region string, blocked bool) {
+	if u == nil {
+		return "", false
+	}
+	m := tiktokBlockedPath.FindStringSubmatch(strings.ToLower(u.Path))
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// finalURL 返回跟随重定向之后的地址
+func finalURL(resp *http.Response) *url.URL {
+	if resp == nil || resp.Request == nil {
+		return nil
+	}
+	return resp.Request.URL
+}
 
 // TikTok
 // www.tiktok.com 仅 ipv4 且 get 请求
@@ -23,6 +49,9 @@ func TikTok(c *http.Client) model.Result {
 		return utils.HandleNetworkError(c, hostname, err, name)
 	}
 	defer resp.Body.Close()
+	if region, blocked := tiktokBlocked(finalURL(resp.Response)); blocked {
+		return model.Result{Name: name, Status: model.StatusNo, Region: region}
+	}
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return utils.HandleNetworkError(c, hostname, err, name)
@@ -46,12 +75,15 @@ func TikTok(c *http.Client) model.Result {
 			return model.Result{Name: name, Status: model.StatusNetworkErr, Err: err2}
 		}
 		defer resp2.Body.Close()
+		if region, blocked := tiktokBlocked(finalURL(resp2.Response)); blocked {
+			return model.Result{Name: name, Status: model.StatusNo, Region: region}
+		}
 		b, err = io.ReadAll(resp2.Body)
 		if err != nil {
 			return utils.HandleNetworkError(c, hostname, err, name)
 		}
 		body = string(b)
-		if resp.StatusCode != 200 {
+		if resp2.StatusCode != 200 {
 			return model.Result{Name: name, Status: model.StatusNo}
 		}
 		if strings.Contains(body, "https://www.tiktok.com/hk/notfound") {
