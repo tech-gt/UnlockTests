@@ -1,6 +1,10 @@
 package transnation
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/oneclickvirt/UnlockTests/model"
+)
 
 func TestMetaRegion(t *testing.T) {
 	cases := []struct {
@@ -31,12 +35,16 @@ func TestMetaRegion(t *testing.T) {
 	}
 }
 
-func TestMetaAIBlockedRegions(t *testing.T) {
-	for region, want := range map[string]bool{"cn": true, "ru": true, "ir": true, "kp": true,
-		"us": false, "jp": false, "sg": false, "hk": false} {
-		if metaAIBlockedRegions[region] != want {
-			t.Errorf("blocked[%s] = %v, want %v", region, !want, want)
+// 判成哪个国家都只给信息，不能再报 Yes / No
+func TestMetaAIResultOnlyReportsRegion(t *testing.T) {
+	for _, region := range []string{"cn", "ru", "sg"} {
+		got := metaAIResult("MetaAI", 302, "https://www.meta.com/"+region+"/legal/", "")
+		if got.Status != model.StatusInfo || got.Region != region || got.UnlockType != "" {
+			t.Errorf("%s: unexpected result: %+v", region, got)
 		}
+	}
+	if got := metaAIResult("MetaAI", 403, "", ""); got.Status != model.StatusUnexpected || got.Err == nil {
+		t.Errorf("unexpected result: %+v", got)
 	}
 }
 

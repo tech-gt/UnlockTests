@@ -21,9 +21,6 @@ var metaLegalPath = regexp.MustCompile(`^/([a-z]{2})(?:/[a-z]{2})?/legal/?$`)
 // 美国 IP 不跳转，直接返回 200，页面里带 "country":"US"
 var metaPageCountry = regexp.MustCompile(`"country"\s*:\s*"([A-Z]{2})"`)
 
-// 明确不开放 Meta AI / Muse 的地区。只收确定的，拿不准的地区（如 HK）仍算可用并带上国家码
-var metaAIBlockedRegions = map[string]bool{"cn": true, "ru": true, "ir": true, "kp": true}
-
 // metaRegion 从 www.meta.com/legal/ 的响应里取 Meta 给出口 IP 判定的国家（两位小写），认不出时返回空
 func metaRegion(statusCode int, location, body string) string {
 	switch {
@@ -47,13 +44,23 @@ func metaRegion(statusCode int, location, body string) string {
 	return ""
 }
 
+// metaAIResult 把响应转成结果：认出国家就只给信息，认不出算 Unknown
+func metaAIResult(name string, statusCode int, location, body string) model.Result {
+	region := metaRegion(statusCode, location, body)
+	if region == "" {
+		return model.Result{Name: name, Status: model.StatusUnexpected,
+			Err: fmt.Errorf("www.meta.com/legal/ can not find region with resp code: %d", statusCode)}
+	}
+	return model.Result{Name: name, Status: model.StatusInfo, Region: region}
+}
+
 // MetaAI
-// 按 Meta 对出口 IP 的国家判定给结果，双栈 且 get 请求。
-// 不能看 www.meta.ai 能不能打开：它对所有 IP 都返回 403 的 JS 校验页，旧逻辑把 403 当可用，
-// 于是被判成中国、俄罗斯的美国节点也一直显示 Yes（2026-12-30 us-lisa03 / us-lisa07）
+// 只报告 Meta 把出口 IP 判成哪个国家，不判断 Meta AI / Muse 能不能用，双栈 且 get 请求。
+// 判对国家不等于能用：2026-12-30 判成 US 的 us-rack02、us-inet53，判成 SG 的 sg-my，
+// 真实浏览器打开 www.meta.ai 都提示地区未开放；而 www.meta.ai 对所有 IP 都先返回 403 的
+// JS 校验页，纯 HTTP 请求区分不出来，要确认只能用浏览器。
 func MetaAI(c *http.Client) model.Result {
 	name := "MetaAI"
-	hostname := "www.meta.ai"
 	if c == nil {
 		return model.Result{Name: name}
 	}
@@ -86,15 +93,5 @@ func MetaAI(c *http.Client) model.Result {
 		}
 		body = string(b)
 	}
-	region := metaRegion(resp.StatusCode, resp.Header.Get("Location"), body)
-	if region == "" {
-		return model.Result{Name: name, Status: model.StatusUnexpected,
-			Err: fmt.Errorf("www.meta.com/legal/ can not find region with resp code: %d", resp.StatusCode)}
-	}
-	if metaAIBlockedRegions[region] {
-		return model.Result{Name: name, Status: model.StatusNo, Region: region}
-	}
-	result1, result2, result3 := utils.CheckDNS(hostname)
-	unlockType := utils.GetUnlockType(result1, result2, result3)
-	return model.Result{Name: name, Status: model.StatusYes, UnlockType: unlockType, Region: region}
+	return metaAIResult(name, resp.StatusCode, resp.Header.Get("Location"), body)
 }

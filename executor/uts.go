@@ -120,6 +120,8 @@ func ShowResult(r *model.Result) (s string) {
 		return s
 	case model.StatusNo:
 		return formatResult(Red, "NO", *r)
+	case model.StatusInfo:
+		return Blue("Region: "+strings.ToUpper(r.Region)) + White(" (geolocation only)")
 	case model.StatusBanned:
 		s = Red("Banned")
 		if r.Info != "" {
