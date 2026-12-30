@@ -21,7 +21,7 @@ func main() {
 	client := utils.AutoHttpClient
 	mode := 0
 	var showVersion, help, showIP, useBar, cache, jsonOutput bool
-	var Iface, DnsServers, httpProxy, socksProxy, language, flagString, postURL string
+	var Iface, DnsServers, httpProxy, socksProxy, aiSocksProxy, language, flagString, postURL string
 	var conc uint64
 	utFlag := flag.NewFlagSet("ut", flag.ContinueOnError)
 	utFlag.BoolVar(&help, "h", false, "show help information")
@@ -35,6 +35,7 @@ func main() {
 	utFlag.StringVar(&DnsServers, "dns-servers", "", "specify DNS servers; example: -dns-servers \"1.1.1.1:53\"")
 	utFlag.StringVar(&httpProxy, "http-proxy", "", "specify HTTP proxy; example: -http-proxy \"http://username:password@127.0.0.1:1080\"")
 	utFlag.StringVar(&socksProxy, "socks-proxy", "", "specify SOCKS5 proxy; example: -socks-proxy \"socks5://username:password@127.0.0.1:1080\"")
+	utFlag.StringVar(&aiSocksProxy, "ai-socks-proxy", "", "SOCKS5 proxy used only by the Gemini, Google and MetaAI tests; same format as -socks-proxy")
 	utFlag.Uint64Var(&conc, "conc", 0, "max concurrent tests (0=unlimited); example: -conc 50")
 	utFlag.BoolVar(&cache, "cache", false, "enable caching and sequential region execution; example: -cache")
 	utFlag.BoolVar(&jsonOutput, "json", false, "output results in JSON format; example: -json")
@@ -61,6 +62,12 @@ func main() {
 	}
 	if socksProxy != "" {
 		executor.SetupSocksProxy(socksProxy)
+	}
+	if aiSocksProxy != "" {
+		if err := executor.SetupAISocksProxy(aiSocksProxy); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	if conc > 0 {
 		executor.SetupConcurrency(conc)

@@ -279,7 +279,7 @@ func Excute(F func(c *http.Client) model.Result, c *http.Client, useProgressBar 
 		}
 
 		// 执行测试
-		res := F(c)
+		res := F(clientFor(testName, c))
 
 		// 保存到缓存（区分 IPv4/IPv6）
 		if cacheEnabled {
@@ -988,6 +988,51 @@ func SetupHttpProxy(httpProxy string) {
 			httpClient.Transport = utils.AutoTransport
 		}
 	}
+}
+
+// aiProxyTests 是节点「只分流 Gemini(含google.com)+Muse」时，用户流量实际走代理出口的检测项
+var aiProxyTests = map[string]bool{
+	transnation.Gemini(nil).Name:          true,
+	transnation.GoogleSearch(nil).Name:    true,
+	transnation.GooglePlayStore(nil).Name: true,
+	transnation.MetaAI(nil).Name:          true,
+}
+
+// aiClient 非空时，aiProxyTests 里的检测项用它，其余仍用默认出口
+var aiClient *http.Client
+
+func clientFor(testName string, c *http.Client) *http.Client {
+	if aiClient != nil && aiProxyTests[testName] {
+		return aiClient
+	}
+	return c
+}
+
+// SetupAISocksProxy 只让 aiProxyTests 里的检测项经 SOCKS5 代理，IP 信息和其他检测项不受影响。
+// 地址无效时返回错误而不是退回直连，否则会把直连出口的结果当成代理出口的
+func SetupAISocksProxy(socksProxy string) error {
+	// url.Parse 的错误里带完整地址（含密码），不能原样打出来
+	proxyURL, err := url.Parse(socksProxy)
+	if err != nil || proxyURL.Host == "" {
+		return fmt.Errorf("invalid -ai-socks-proxy address")
+	}
+	var auth *proxy.Auth
+	if proxyURL.User != nil {
+		password, _ := proxyURL.User.Password()
+		auth = &proxy.Auth{User: proxyURL.User.Username(), Password: password}
+	}
+	dialer, err := proxy.SOCKS5("tcp", proxyURL.Host, auth, &net.Dialer{Timeout: 12 * time.Second})
+	if err != nil {
+		return fmt.Errorf("failed to create SOCKS5 dialer for -ai-socks-proxy")
+	}
+	aiClient = &http.Client{
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			DialContext:         dialer.(proxy.ContextDialer).DialContext,
+			TLSHandshakeTimeout: 30 * time.Second,
+		},
+	}
+	return nil
 }
 
 func SetupSocksProxy(socksProxy string) {
